@@ -201,8 +201,8 @@ function providerFor(origin: string): OAuthProvider<Env> {
     tokenEndpoint: "/token",
     clientRegistrationEndpoint: "/register",
     resourceMetadata: { resource: `${origin}/mcp`, resource_name: "WHOOP" },
-    refreshTokenTTL: 30 * 86_400,
-    refreshTokenIdleTTL: 30 * 86_400, // stays connected as long as it's used at least once a month
+    refreshTokenTTL: 365 * 86_400,
+    refreshTokenIdleTTL: 365 * 86_400, // stays connected as long as it is used at least once a year
     clientRegistrationTTL: undefined,
     tokenExchangeCallback: async ({ grantType, props, env }) => {
       const p = props as Props;
