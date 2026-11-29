@@ -278,7 +278,7 @@ export function buildServer(accessToken: string, env: { OAUTH_KV: KVNamespace; H
     {
       title: "Apple Health daily totals",
       description:
-        "Daily Apple Health / Apple Watch numbers sent by the owner's iPhone Shortcut: steps, active_kcal, exercise_min, distance_km, resting_hr, hrv_ms (SDNN, not comparable to WHOOP's RMSSD), weight_kg and any extra fields. One row per local day, newest first. A day's numbers are as of its updated_at (the Shortcut re-sends during the day, so the latest day may be partial). Also returns last_sync.",
+        "Daily Apple Health / Apple Watch numbers sent by the owner's iPhone Shortcut: steps, active_kcal, exercise_min, distance_km, resting_hr, hrv_ms (SDNN, not comparable to WHOOP's RMSSD), weight_kg, workouts (list of {type, start, duration_min, kcal, source, raw}, e.g. Fitonomy strength sessions) and any extra fields. One row per local day, newest first. A day's numbers are as of its updated_at (the Shortcut re-sends during the day, so the latest day may be partial). Also returns last_sync.",
       inputSchema: { days: rangeShape.days, start: rangeShape.start, end: rangeShape.end },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

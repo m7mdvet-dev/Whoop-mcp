@@ -88,6 +88,11 @@ export function normalizeDay(obj: Record<string, unknown>, tzOffset?: string): {
       date = normDate(v);
       continue;
     }
+    if (key === "workouts" || key === "workout" || key === "fitonomy") {
+      const w = parseWorkouts(v);
+      if (w.length) values.workouts = w;
+      continue;
+    }
     const known = ALIAS.get(key) ?? prefixMatch(key);
     if (known) {
       let n = toNumber(v);
@@ -100,6 +105,70 @@ export function normalizeDay(obj: Record<string, unknown>, tzOffset?: string): {
     }
   }
   return { date: date ?? localToday(tzOffset), values };
+}
+
+/** "45 min", "0:45:12", "1:05", "2700 s", "1 hr 5 min" -> minutes */
+function toMinutes(v: string): number | undefined {
+  const t = v.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).trim();
+  const hms = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
+  if (hms) return hms[3] !== undefined ? Number(hms[1]) * 60 + Number(hms[2]) + Number(hms[3]) / 60 : Number(hms[1]) + Number(hms[2]) / 60;
+  const h = /(\d+(?:\.\d+)?)\s*(h|hr|hour|ساعة)/i.exec(t);
+  const m = /(\d+(?:\.\d+)?)\s*(m(?!l)|min|دقيقة)/i.exec(t);
+  const sec = /^(\d+(?:\.\d+)?)\s*(s|sec)/i.exec(t);
+  if (h || m) return (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0);
+  if (sec) return Number(sec[1]) / 60;
+  const n = toNumber(t);
+  return n === undefined ? undefined : n > 600 ? n / 60 : n; // bare number: seconds if large
+}
+
+/**
+ * Workouts from a Shortcut: a list (or newline-separated text) of lines like
+ * "Traditional Strength Training | 2026-11-29 18:05 | 52 min | 310 kcal | Fitonomy".
+ * Fields are matched loosely; the original line is kept as `raw`.
+ */
+export function parseWorkouts(v: unknown): Record<string, unknown>[] {
+  const lines: unknown[] = Array.isArray(v) ? v : typeof v === "string" ? v.split(/\r?\n/) : [];
+  const out: Record<string, unknown>[] = [];
+  for (const line of lines.slice(0, 30)) {
+    if (line && typeof line === "object") {
+      out.push(line as Record<string, unknown>);
+      continue;
+    }
+    if (typeof line !== "string" || !line.trim()) continue;
+    const parts = line.split("|").map((p) => p.trim()).filter(Boolean);
+    const w: Record<string, unknown> = { raw: line.trim().slice(0, 300) };
+    for (const p of parts) {
+      if (w.type === undefined && !/\d/.test(p.replace(/[\u0660-\u0669]/g, "0"))) {
+        w.type = p;
+        continue;
+      }
+      if (/kcal|cal|سعر/i.test(p)) {
+        const n = toNumber(p);
+        if (n !== undefined) w.kcal = Math.round(n);
+        continue;
+      }
+      if (/\bkm\b|كم/i.test(p)) {
+        const n = toNumber(p);
+        if (n !== undefined) w.distance_km = Math.round(n * 100) / 100;
+        continue;
+      }
+      if (w.start === undefined && (/\d{4}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|AM|PM|ص|م$/i.test(p) || /^[A-Za-z]{3,}\s+\d{1,2},/.test(p))) {
+        w.start = p;
+        continue;
+      }
+      if (w.duration_min === undefined) {
+        const mins = toMinutes(p);
+        if (mins !== undefined) {
+          w.duration_min = Math.round(mins);
+          continue;
+        }
+      }
+      if (w.source === undefined) w.source = p;
+    }
+    // A lone word after the type is most likely the source app (e.g. "Fitonomy").
+    out.push(w);
+  }
+  return out;
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
