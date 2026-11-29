@@ -8,19 +8,19 @@ const MAX_BODY = 64 * 1024;
 /** Known fields and the aliases a Shortcut might send for them. Everything else is kept as-is. */
 const FIELDS: Record<string, string[]> = {
   steps: ["steps", "step_count", "stepcount"],
-  active_kcal: ["active_kcal", "active_energy", "activeenergy", "active_calories", "move_kcal"],
+  active_kcal: ["active_kcal", "active_energy", "activeenergy", "active_calories", "move_kcal", "acrive_kcal", "activ_kcal"],
   resting_kcal: ["resting_kcal", "resting_energy", "basal_energy"],
-  exercise_min: ["exercise_min", "exercise_minutes", "exercise_time", "exercise"],
-  stand_hours: ["stand_hours", "stand"],
-  distance_km: ["distance_km", "distance", "walking_running_distance"],
-  flights: ["flights", "flights_climbed"],
-  resting_hr: ["resting_hr", "resting_heart_rate", "rhr"],
+  exercise_min: ["exercise_min", "exercise_minutes", "exercise_time", "exercise", "exercise_mins", "exercise_mins_", "exercise_m"],
+  stand_hours: ["stand_hours", "stand", "stand_hrs", "stand_hr"],
+  distance_km: ["distance_km", "distance", "walking_running_distance", "walking_km", "walk_km"],
+  flights: ["flights", "flights_climbed", "flight_climbed", "flight_climb", "flights_climb"],
+  resting_hr: ["resting_hr", "resting_heart_rate", "rhr", "restind_hr", "rest_hr"],
   avg_hr: ["avg_hr", "heart_rate", "average_heart_rate"],
   walking_hr: ["walking_hr", "walking_heart_rate"],
-  hrv_ms: ["hrv_ms", "hrv", "heart_rate_variability"],
+  hrv_ms: ["hrv_ms", "hrv", "heart_rate_variability", "hr_var", "hrvar"],
   vo2max: ["vo2max", "vo2_max"],
-  respiratory_rate: ["respiratory_rate"],
-  spo2_pct: ["spo2_pct", "spo2", "oxygen_saturation", "blood_oxygen"],
+  respiratory_rate: ["respiratory_rate", "respiratory", "resp_rate"],
+  spo2_pct: ["spo2_pct", "spo2", "oxygen_saturation", "blood_oxygen", "blood_o2", "o2"],
   sleep_h: ["sleep_h", "sleep_hours", "sleep"],
   weight_kg: ["weight_kg", "weight", "body_mass"],
   body_fat_pct: ["body_fat_pct", "body_fat", "body_fat_percentage"],
@@ -29,6 +29,13 @@ const FIELDS: Record<string, string[]> = {
 };
 const ALIAS = new Map<string, string>();
 for (const [k, names] of Object.entries(FIELDS)) for (const n of names) ALIAS.set(n, k);
+
+/** Tolerate shortened or slightly different names, e.g. "respiratory" or "exercise_minutes_today". */
+function prefixMatch(key: string): string | undefined {
+  if (key.length < 5) return undefined;
+  for (const [alias, field] of ALIAS) if (alias.length >= 5 && (alias.startsWith(key) || key.startsWith(alias))) return field;
+  return undefined;
+}
 
 const normKey = (k: string) => k.trim().toLowerCase().replace(/[\s\-]+/g, "_");
 
@@ -81,10 +88,13 @@ export function normalizeDay(obj: Record<string, unknown>, tzOffset?: string): {
       date = normDate(v);
       continue;
     }
-    const known = ALIAS.get(key);
+    const known = ALIAS.get(key) ?? prefixMatch(key);
     if (known) {
-      const n = toNumber(v);
+      let n = toNumber(v);
+      if (n !== undefined && known === "spo2_pct" && n <= 1) n *= 100; // 0.97 -> 97 %
       if (n !== undefined) values[known] = r(n, known);
+    } else if (typeof v === "string" && toNumber(v) !== undefined && /^\s*[-\d\u0660-\u0669\u06F0-\u06F9]/.test(v)) {
+      values[key] = r(toNumber(v)!, key);
     } else if (v !== null && v !== "" && key.length <= 64) {
       values[key] = typeof v === "string" ? v.slice(0, 2000) : v;
     }
