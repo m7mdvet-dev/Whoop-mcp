@@ -2,6 +2,7 @@ import { OAuthProvider, OAuthError, AuthorizationError, CimdFetchError, authoriz
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildServer } from "./tools";
+import { handleIngest, lastSync } from "./health";
 import { whoopAuthUrl, setWhoopOrigin, WHOOP_SCOPES, exchangeCode, refreshTokens, whoopGet, WhoopError } from "./whoop";
 
 export interface Env {
@@ -12,6 +13,10 @@ export interface Env {
   ALLOWED_WHOOP_USER_ID?: string;
   /** Testing only. */
   WHOOP_API_ORIGIN?: string;
+  /** Password the iPhone Shortcut sends to POST /health/ingest (Apple Health data). */
+  HEALTH_INGEST_TOKEN?: string;
+  /** Owner's UTC offset for dating Apple Health uploads, e.g. "+04:00" (default). */
+  HEALTH_TZ_OFFSET?: string;
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
@@ -55,14 +60,29 @@ const defaultHandler: ExportedHandler<Env> = {
 <div class="card"><p>${configured ? '<b class="ok">✓ WHOOP keys are set.</b>' : '<b class="bad">✗ WHOOP_CLIENT_ID / WHOOP_CLIENT_SECRET are not set yet.</b>'}</p>
 <p><b>1. Redirect URL</b> (paste in the WHOOP developer dashboard):<br><code>${escape(callbackUrl)}</code></p>
 <p><b>Privacy policy URL</b> (if WHOOP asks for one):<br><code>${escape(url.origin)}/privacy</code></p>
-<p><b>2. Connector URL</b> (paste in Claude → Settings → Connectors → Add custom connector):<br><code>${escape(url.origin)}/mcp</code></p></div>`,
+<p><b>2. Connector URL</b> (paste in Claude → Settings → Connectors → Add custom connector):<br><code>${escape(url.origin)}/mcp</code></p>
+<p><b>Apple Health</b>: <a href="/health">${escape(url.origin)}/health</a></p></div>`,
+        );
+      }
+
+      if (url.pathname === "/health/ingest") return handleIngest(request, env);
+
+      if (url.pathname === "/health" && request.method === "GET") {
+        const last = await lastSync(env.OAUTH_KV);
+        const tokenSet = Boolean(env.HEALTH_INGEST_TOKEN && env.HEALTH_INGEST_TOKEN.length >= 12);
+        return page(
+          "Apple Health",
+          `<h1>Apple Health → Claude</h1>
+<div class="card"><p>${tokenSet ? '<b class="ok">✓ HEALTH_INGEST_TOKEN is set.</b>' : '<b class="bad">✗ HEALTH_INGEST_TOKEN is not set yet (Cloudflare → Settings → Variables and Secrets, at least 12 characters).</b>'}</p>
+<p><b>Shortcut URL</b>:<br><code>${escape(url.origin)}/health/ingest</code></p>
+<p><b>Last upload / آخر إرسال</b>: ${last ? `<b class="ok">${escape(last.at)}</b> (${escape(last.dates.join(", "))})` : "<b>none yet / لسه مفيش</b>"}</p></div>`,
         );
       }
 
       if (url.pathname === "/privacy") {
         return page(
           "Privacy",
-          `<h1>Privacy</h1><p>This is a personal connector run by its owner. It reads the owner's WHOOP data only when Claude asks for it, and passes it to Claude. It does not sell, share or keep copies of WHOOP data; only the sign-in tokens are stored (encrypted) so the connection keeps working. Disconnect anytime in Claude's connector settings or in the WHOOP app.</p>`,
+          `<h1>Privacy</h1><p>This is a personal connector run by its owner. It reads the owner's WHOOP data only when Claude asks for it, and passes it to Claude. It does not sell, share or keep copies of WHOOP data; daily Apple Health totals that the owner's iPhone sends are stored so Claude can read them; only the sign-in tokens are stored (encrypted) so the connection keeps working. Disconnect anytime in Claude's connector settings or in the WHOOP app.</p>`,
         );
       }
 
@@ -157,9 +177,9 @@ ${details.redirectIsLoopback ? '<p class="bad"><b>This sends access to an app on
 // ---------- MCP endpoint (only reached with a valid token) ----------
 
 const mcpHandler: ExportedHandler<Env> = {
-  async fetch(request, _env, ctx) {
+  async fetch(request, env, ctx) {
     const props = (ctx as any).props as Props;
-    const server = buildServer(props.whoopAccessToken);
+    const server = buildServer(props.whoopAccessToken, env);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(request);

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { whoopCollection, whoopGet, WhoopError } from "./whoop";
+import { lastSync, localToday, readDays } from "./health";
 
 const h = (ms?: number) => (typeof ms === "number" ? Math.round((ms / 3_600_000) * 100) / 100 : undefined);
 const min = (ms?: number) => (typeof ms === "number" ? Math.round(ms / 60_000) : undefined);
@@ -139,7 +140,7 @@ function fail(err: unknown) {
   return { content: [{ type: "text" as const, text: msg }], isError: true };
 }
 
-export function buildServer(accessToken: string): McpServer {
+export function buildServer(accessToken: string, env: { OAUTH_KV: KVNamespace; HEALTH_TZ_OFFSET?: string }): McpServer {
   const server = new McpServer({ name: "whoop", version: "1.0.0" });
   const ro = { readOnlyHint: true, openWorldHint: true } as const;
 
@@ -266,6 +267,36 @@ export function buildServer(accessToken: string): McpServer {
           };
         });
         return text({ range: { start: range.start, end: range.end ?? "now" }, days: rows.length, rows });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "apple_health_daily",
+    {
+      title: "Apple Health daily totals",
+      description:
+        "Daily Apple Health / Apple Watch numbers sent by the owner's iPhone Shortcut: steps, active_kcal, exercise_min, distance_km, resting_hr, hrv_ms (SDNN, not comparable to WHOOP's RMSSD), weight_kg and any extra fields. One row per local day, newest first. A day's numbers are as of its updated_at (the Shortcut re-sends during the day, so the latest day may be partial). Also returns last_sync.",
+      inputSchema: { days: rangeShape.days, start: rangeShape.start, end: rangeShape.end },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args: RangeArgs) => {
+      try {
+        const today = localToday(env.HEALTH_TZ_OFFSET);
+        const end = args.end?.slice(0, 10) ?? today;
+        const start =
+          args.start?.slice(0, 10) ??
+          new Date(Date.parse(end + "T00:00:00Z") - ((args.days ?? 7) - 1) * 86_400_000).toISOString().slice(0, 10);
+        const [rows, last] = await Promise.all([readDays(env.OAUTH_KV, start, end), lastSync(env.OAUTH_KV)]);
+        return text({
+          range: { start, end },
+          last_sync: last?.at ?? null,
+          note: last ? undefined : "No Apple Health data received yet. The iPhone Shortcut has not sent anything.",
+          days: rows.length,
+          rows,
+        });
       } catch (e) {
         return fail(e);
       }

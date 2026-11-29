@@ -16,6 +16,7 @@ Cloudflare Workers' free plan.
 | `whoop_cycles` | Daily strain, calories, average/max HR |
 | `whoop_workouts` | Sport, duration, strain, HR, calories, distance, HR zone minutes |
 | `whoop_profile` | Name, email, height, weight, max HR |
+| `apple_health_daily` | Apple Health daily totals pushed by an iPhone Shortcut: steps, active kcal, exercise min, distance, resting HR, HRV, weight |
 
 Range tools take `days` (default 7), or `start` / `end` (`YYYY-MM-DD`), `limit` (default 100) and `raw` (full WHOOP JSON).
 
@@ -40,6 +41,15 @@ Range tools take `days` (default 7), or `start` / `end` (`YYYY-MM-DD`), `limit` 
 Optional secret `ALLOWED_WHOOP_USER_ID` restricts the connector to one WHOOP account.
 
 Arabic step-by-step guide: [SETUP-AR.md](SETUP-AR.md).
+
+## Apple Health
+
+Apple Health has no web API, so an iPhone Shortcut pushes the day's totals to
+`POST /health/ingest` (header `Authorization: Bearer <HEALTH_INGEST_TOKEN>`, JSON body such as
+`{"steps": 8532, "active_kcal": 410, "resting_hr": 58}`; optional `date` `YYYY-MM-DD`, otherwise
+today in `HEALTH_TZ_OFFSET`, default `+04:00`). Days are stored in the Worker's KV and read back with
+`apple_health_daily`. `GET /health` shows whether the secret is set and the last upload time.
+Arabic Shortcut guide: [APPLE-HEALTH-AR.md](APPLE-HEALTH-AR.md).
 
 ## Local test
 
